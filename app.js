@@ -10,7 +10,7 @@ let cards=Array.from({length:24},(_,i)=>{
  $('photos').append(el);return {el,i,f:0,a:i*2.39996,h:.14+i*.035}
 })
 function tip(){
- $('tip').textContent=({intro:firstFullscreen?'轻触画面全屏观看':'',tree:'点击展开  ·  拖动旋转',cloud:'拖动旋转  ·  点击照片放大',photo:'左右切换  ·  点击照片放回'})[mode]||''
+ $('tip').textContent=({tree:'点击展开  ·  拖动旋转',cloud:'拖动旋转  ·  点击照片放大',photo:'左右切换  ·  点击照片放回'})[mode]||''
 }
 function ui(){
  document.body.className=mode
@@ -53,7 +53,7 @@ $('prev').onclick=()=>{manual();move(-1)};$('next').onclick=()=>{manual();move(m
 $('replay').onclick=()=>{auto=true;show('intro')}
 $('end').onclick=()=>{manual();show('end')}
 function landscape(active){
- stage.landscape=active
+ stage.landscape=wideOrientation=active
  idle=performance.now()
  drag=null
  const button=$('full')
@@ -61,37 +61,22 @@ function landscape(active){
  button.setAttribute('aria-pressed',String(active))
  resize()
 }
-function releaseOrientation(){
- try{screen.orientation?.unlock?.()}catch{}
-}
 landscape(startWide)
-document.addEventListener('click',tip,{capture:true})
-$('full').onclick=async()=>{
- firstFullscreen=false
- if(stage.landscape){
-  landscape(false)
-  releaseOrientation()
-  if(document.fullscreenElement)try{await document.exitFullscreen()}catch{}
-  return
- }
- landscape(true)
- await requestWide()
- if(!stage.landscape)releaseOrientation()
- resize()
+document.addEventListener('click',()=>{idle=performance.now();tip()},{capture:true})
+$('full').onclick=()=>{
+ landscape(!stage.landscape)
+ if(stage.landscape&&isFullscreen())updateScreen()
+ else try{screen.orientation?.unlock?.()}catch{}
 }
-document.addEventListener('fullscreenchange',()=>{
- if(!document.fullscreenElement&&stage.landscape){
-  landscape(false)
-  releaseOrientation()
- }
-})
 addEventListener('resize',()=>{drag=null})
 $('auto').onclick=()=>{auto=!auto;if(mode!=='end'&&mode!=='bloom')since=t;if(auto&&mode==='bloom')show('intro');else ui()}
 
 
 onkeydown=e=>{
+ if(gate.isConnected)return
  if(e.target.tagName==='BUTTON'&&e.key==='Enter')return
  idle=performance.now()
+ if(e.key==='Escape'&&isFullscreen()){leaveFullscreen();return}
  if(e.key==='Escape'&&stage.landscape){$('full').click();return}
  if(['Escape','ArrowLeft','ArrowRight',' '].includes(e.key)){
  e.preventDefault();manual()
@@ -99,6 +84,7 @@ onkeydown=e=>{
  }
 }
 onpointerdown=e=>{
+ if(gate.isConnected)return
  idle=performance.now()
  if(document.body.classList.contains('quiet')){document.body.classList.remove('quiet');drag=null;return}if(e.target.closest('button'))return
  drag={x:e.clientX,y:e.clientY,total:0,el:e.target.closest('.card')}
@@ -119,7 +105,7 @@ onpointerup=e=>{
  if(!drag)return
  let {total,el}=drag;drag=null
  if(total>6)return
- if(mode==='intro'){if(!firstFullscreen)show('tree');return}
+ if(mode==='intro'){show('tree');return}
  manual()
  if(mode==='photo')back()
  else if(el&&mode==='cloud'){index=cards.findIndex(c=>c.el===el);show('photo')}
@@ -234,7 +220,13 @@ function animate(now){
 }
 let finished=false
 drawLake(1.85-landing)
-show('intro');requestAnimationFrame(animate)
+function playOpening(){
+ show('intro')
+ document.body.classList.add('quiet')
+ prevTime=performance.now()
+ idle=prevTime-3300
+ requestAnimationFrame(animate)
+}
 
 
 

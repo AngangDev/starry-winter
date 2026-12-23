@@ -1,16 +1,80 @@
 const gate=document.getElementById('gate'),note=document.getElementById('note')
 const startWide=navigator.maxTouchPoints>0||matchMedia('(pointer:coarse)').matches
-let firstFullscreen=startWide
-async function requestWide(){
- try{
-  if(!document.fullscreenElement)await document.documentElement.requestFullscreen?.({navigationUI:'hide'})
-  if(document.fullscreenElement)await screen.orientation?.lock?.('landscape')
- }catch{} // The rotated layout is also usable in an embedded browser.
+const begin=document.getElementById('begin')
+const panels=document.querySelectorAll('header,footer')
+panels.forEach(panel=>panel.inert=true)
+let invited=false,loaded=false,playing=false,explicitFullscreen=false
+const screenButton=document.getElementById('screenMode'),screenNotice=document.getElementById('screenNotice')
+let wideOrientation=startWide,screenCheck,noticeTimeout
+function isFullscreen(){
+ return !!(document.fullscreenElement||document.webkitFullscreenElement||document.webkitIsFullScreen)
 }
-function firstTap(e){
- if(!firstFullscreen||!e.isTrusted)return
- firstFullscreen=false
- if(!e.target.closest('#full,#retry'))requestWide()
+function updateScreen(){
+ clearTimeout(screenCheck)
+ const on=isFullscreen()
+ screenButton.textContent=on?'退出全屏':'进入全屏'
+ screenButton.setAttribute('aria-pressed',String(on))
+ if(on){
+  screenNotice.hidden=true
+  if(wideOrientation){
+   try{screen.orientation?.lock?.('landscape')?.catch(()=>{})}catch{}
+  }
+ }else{
+  try{screen.orientation?.unlock?.()}catch{}
+ }
+}
+function screenHelp(){
+ clearTimeout(screenCheck)
+ if(isFullscreen()||!explicitFullscreen)return
+ screenNotice.textContent=/MicroMessenger/i.test(navigator.userAgent)
+  ?'微信未进入全屏。点右上角「···」→「在浏览器中打开」，再点「进入全屏」'
+  :'未能进入全屏，请重试或用手机浏览器打开完整链接'
+ screenNotice.hidden=false
+ clearTimeout(noticeTimeout)
+ noticeTimeout=setTimeout(()=>screenNotice.hidden=true,7200)
+}
+function requestWide(explicit=true){
+ if(isFullscreen())return
+ explicitFullscreen=explicit
+ screenNotice.hidden=true
+ const el=document.documentElement
+ clearTimeout(screenCheck)
+ screenCheck=setTimeout(()=>isFullscreen()?updateScreen():screenHelp(),1800)
+ try{
+  const legacy=el.webkitRequestFullscreen||el.webkitRequestFullScreen
+  if(!el.requestFullscreen&&!legacy)return screenHelp()
+  const result=el.requestFullscreen?el.requestFullscreen({navigationUI:'hide'}):legacy.call(el)
+  result?.catch(screenHelp)
+ }catch{screenHelp()}
+}
+function leaveFullscreen(){
+ if(!isFullscreen())return
+ try{
+  const exit=document.exitFullscreen||document.webkitExitFullscreen||document.webkitCancelFullScreen
+  exit.call(document)?.catch(()=>{})
+ }catch{}
+}
+for(const event of ['fullscreenchange','webkitfullscreenchange'])document.addEventListener(event,updateScreen)
+for(const event of ['fullscreenerror','webkitfullscreenerror'])document.addEventListener(event,screenHelp)
+screenButton.onclick=()=>isFullscreen()?leaveFullscreen():requestWide()
+function reveal(){
+ if(!invited||!loaded||playing)return
+ playing=true
+ gate.classList.add('leaving')
+ playOpening()
+ setTimeout(()=>{
+  gate.remove()
+  panels.forEach(panel=>panel.inert=false)
+ },950)
+}
+function acceptInvitation(){
+ if(invited||begin.hidden)return
+ invited=true
+ requestWide(false)
+ begin.disabled=true
+ gate.classList.remove('waiting')
+ if(!loaded)begin.textContent='正在点亮星光…'
+ reveal()
 }
 async function enter(){
  const code=location.hash.slice(1).split(/[?&]/)[0]
@@ -19,11 +83,11 @@ async function enter(){
   return
  }
  if(!window.crypto?.subtle){note.textContent='请用系统浏览器打开完整链接。';return}
- if(startWide){
-  document.documentElement.classList.add('boot-wide')
-  note.textContent='正在点亮星光 · 轻触全屏'
-  document.addEventListener('click',firstTap,{once:true,capture:true})
- }
+ if(startWide)document.documentElement.classList.add('boot-wide')
+ note.hidden=true
+ begin.hidden=false
+ gate.classList.add('waiting')
+ gate.addEventListener('click',acceptInvitation,{once:true})
  try{
   const bytes=Uint8Array.from(atob(code.replace(/-/g,'+').replace(/_/g,'/')+'='),x=>x.charCodeAt(0))
   const key=await crypto.subtle.importKey('raw',bytes,'AES-GCM',false,['decrypt'])
@@ -39,21 +103,75 @@ async function enter(){
    off+=length;return url
   })
   if(off!==raw.byteLength)throw Error()
-  note.textContent=startWide?'请横握手机观看':'横屏观看效果更好'
   for(const name of ['three','scene','lake','app']){
    await new Promise((ok,fail)=>{
     const s=document.createElement('script')
-    s.onload=ok;s.onerror=fail;s.src=name+'.js?v=wide2';document.body.append(s)
+    s.onload=ok;s.onerror=fail;s.src=name+'.js?v=starlight4';document.body.append(s)
    })
    if(!document.getElementById('warning').hidden)throw Error('graphics')
   }
-  gate.style.opacity=0
-  setTimeout(()=>gate.remove(),750)
+  if(typeof playOpening!=='function')throw Error('graphics')
+  loaded=true
+  reveal()
  }catch(e){
+  gate.classList.remove('waiting')
+  begin.hidden=true
+  note.hidden=false
   note.textContent=e.name==='OperationError'?'链接不完整，请重新扫描二维码。':e.message==='graphics'?'当前浏览器没有开启 WebGL 2，请用系统浏览器打开。':'加载失败，请检查网络或在系统浏览器中重试。'
   document.getElementById('retry').hidden=false
  }
 }
 window.onhashchange=()=>location.reload()
+// A static sky with a separate, lightweight layer of twinkling stars.
+function drawInvitation(){
+ const night=document.getElementById('night')
+ const ctx=night.getContext('2d')
+ if(!ctx)return
+ const w=night.width=1800,h=night.height=960
+ const rnd=Math.random,noise=()=>rnd()+rnd()+rnd()-1.5
+ const palette=['#ffe6b9','#ffd1c3','#c2dbff','#c3aaff','#fff6de']
+ const dot=(x,y,r,c,a)=>{
+  ctx.fillStyle=c;ctx.globalAlpha=a;ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fill()
+ }
+ function halo(x,y,r,c,a){
+  const g=ctx.createRadialGradient(x,y,0,x,y,r)
+  g.addColorStop(0,c);g.addColorStop(1,c+'00')
+  ctx.globalAlpha=a;ctx.fillStyle=g;ctx.fillRect(x-r,y-r,r*2,r*2)
+ }
+ ctx.globalCompositeOperation='lighter'
+ for(let j=0;j<2200;j++){
+  const x=rnd()*w,y=rnd()*h,r=.35+2.3*rnd()**7
+  const color=palette[j%5],a=(.13+rnd()*.74)*(1-.74*Math.exp(-(((x-900)/480)**2+((y-470)/230)**2)))
+  dot(x,y,r,color,a)
+  if(r>1.65)halo(x,y,r*6,color,a*.42)
+ }
+ // A curved band of stardust dips below the lettering.
+ const ridge=x=>816-365*((x-830)/910)**2+52*Math.cos(x/220)
+ for(let j=0;j<15500;j++){
+  const x=rnd()*w,y=ridge(x)+noise()*(j%3?62:230)
+  const c=palette[j%5]
+  if(j<310)halo(x,y,24+rnd()*130,j%3?'#88578f':'#ffc28d',rnd()*.052)
+  else dot(x,y,rnd()**4*1.75+.3,c,rnd()*.64)
+ }
+ for(let j=0;j<3;j++){
+  ctx.beginPath()
+  for(let x=0;x<=w;x+=3)ctx.lineTo(x,ridge(x)+j*16*Math.cos(x/137)-9)
+  ctx.lineWidth=j?.75:1.4;ctx.globalAlpha=j?.2:.45;ctx.strokeStyle='#ffddae';ctx.stroke()
+ }
+ for(const [x,y,len] of [[270,288,248],[1438,302,184],[1554,207,90]]){
+  const g=ctx.createLinearGradient(x,y,x+len,y-len*.46)
+  g.addColorStop(0,'#ffedce');g.addColorStop(1,'#ebcdff00')
+  ctx.globalAlpha=.83;ctx.fillStyle=g;ctx.beginPath();ctx.moveTo(x,y-1.8);ctx.lineTo(x+len,y-len*.46);ctx.lineTo(x,y+1.8);ctx.fill()
+  halo(x,y,24,'#ffdfba',.66);dot(x,y,3.1,'#fff5d8',1)
+ }
+ for(const [x,y,r] of [[.09,.44,6],[.192,.69,4],[.26,.23,4],[.35,.84,6],[.56,.1,4],[.68,.79,4],[.82,.38,5],[.926,.57,7],[.74,.17,3],[.145,.16,3],[.54,.88,4],[.88,.81,3]]){
+  const star=document.createElement('i')
+  star.className='glint'
+  star.setAttribute('aria-hidden','true')
+  star.style.cssText='left:'+x*100+'%;top:'+y*100+'%;font-size:'+r+'vmin;animation-delay:-'+rnd()*5+'s'
+  star.textContent='✦';gate.append(star)
+ }
+}
+drawInvitation()
 enter()
 
