@@ -65,3 +65,31 @@ html{overflow:hidden;background:black}
 @media(max-width:650px){#controls{bottom:125%}}
 @supports not (display:grid){#gate{display:block}}
 
+#cam{display:inline-block;white-space:nowrap;min-height:40px}
+#cam[aria-pressed="true"]{background:#50333bcc;border-color:#ffd8ab;color:#fff1ce}
+header>div{display:flex}
+#cursor{background:#ffdfb22e;transition:width .12s,height .12s}
+#cursor.closed{width:16px;height:16px;background:#ffe8ba}
+.card.pick{outline:4px solid #ffd68a;box-shadow:0 0 34px #ffca76}
+#handStatus{position:fixed;pointer-events:none;left:50%;top:calc(3% + 47px);transform:translateX(-50%);z-index:6;width:max-content;max-width:94%;text-align:center;font-size:13px;line-height:1.5;letter-spacing:1px;color:#ffefd7;text-shadow:0 1px 6px #000;padding:6px 14px;border-radius:18px;background:#0b0a22a8}
+#tip{pointer-events:none}
+@media(orientation:portrait){
+ html:not(.sideways) header{left:3%;right:3%}
+ html:not(.sideways) header button{font-size:13px;padding:9px 11px}
+ html:not(.sideways) body:has(#cam[aria-pressed=true]) #letter{top:calc(4% + 90px)}
+}
+@media(max-width:350px){html:not(.sideways) header button{font-size:12px;padding:8px}}
+@media(orientation:landscape) and (max-width:820px){
+ #tip{left:42%;font-size:12px;letter-spacing:1px}
+ header{left:3%;right:3%}
+ header button{font-size:12px;padding:8px}
+}
+@media(orientation:landscape) and (max-width:620px){#tip{display:none}}
+.sideways header{left:3%;right:3%}
+.sideways #tip{left:42%;letter-spacing:1px}
+@media(orientation:landscape) and (min-width:820px){
+ #handStatus{top:calc(3% + 4px);left:43%;max-width:46%}
+}
+@media(min-height:795px){.sideways #handStatus{top:calc(3% + 4px);left:43%;max-width:44%}}
+
+

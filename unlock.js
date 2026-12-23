@@ -25,7 +25,7 @@ async function enter(){
   for(const name of ['three','scene','lake','app']){
    await new Promise((ok,fail)=>{
     const s=document.createElement('script')
-    s.onload=ok;s.onerror=fail;s.src=name+'.js?v=landscape1';document.body.append(s)
+    s.onload=ok;s.onerror=fail;s.src=name+'.js?v=hands1';document.body.append(s)
    })
    if(!document.getElementById('warning').hidden)throw Error('graphics')
   }

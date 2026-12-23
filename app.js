@@ -2,7 +2,7 @@ const INTRO=11.8
 let pendingEnd=false
 const landing=4.35, launch=1.55
 const video=$('input'),point=new T.Vector3()
-let mode='intro',auto=true,index=0,stream,model,hover,epoch=0
+let mode='intro',auto=true,index=0,handSession=null
 let t=0,since=0,prevTime=performance.now(),idle=prevTime,turn=0,spread=0,focus=0,drag=null,twist=0,vel=0,tilt=0,aim=0,birth=0
 let cards=Array.from({length:24},(_,i)=>{
  let el=document.createElement('div');el.className='card'
@@ -10,7 +10,8 @@ let cards=Array.from({length:24},(_,i)=>{
  $('photos').append(el);return {el,i,f:0,a:i*2.39996,h:.14+i*.035}
 })
 function tip(){
- $('tip').textContent=stream?'张掌展开 · 捏合查看 · 握拳还原':({tree:'点击展开  ·  拖动旋转',cloud:'拖动旋转  ·  点击照片放大',photo:'左右切换  ·  点击照片放回'})[mode]||''
+ $('tip').textContent=handSession?'':({tree:'点击展开  ·  拖动旋转',cloud:'拖动旋转  ·  点击照片放大',photo:'左右切换  ·  点击照片放回'})[mode]||''
+ if(handSession?.ready)handHint()
 }
 function ui(){
  document.body.className=mode
@@ -27,6 +28,7 @@ function show(state){
  pendingEnd=false
  // First bring a selected photograph back to its branch.
  if(state==='end'){
+  if(handSession)stopHands()
   if(mode==='end'||mode==='bloom')return
   if(mode==='intro'){pendingEnd=true;return}
   if(spread>.001||focus>.001||mode==='photo'||mode==='cloud'){
@@ -50,7 +52,7 @@ function back(){show(mode==='photo'?'cloud':'tree')}
 function main(){if(mode==='intro')show('tree');else if(mode==='tree')show('cloud');else if(['end','bloom'].includes(mode)){auto=true;show('intro')}else back()}
 $('main').onclick=()=>{if(mode!=='intro')manual();main()}
 $('prev').onclick=()=>{manual();move(-1)};$('next').onclick=()=>{manual();move(mode==='cloud'?0:1)}
-$('replay').onclick=()=>{auto=true;show('intro')}
+$('replay').onclick=()=>{if(handSession)stopHands();auto=true;show('intro')}
 $('end').onclick=()=>{manual();show('end')}
 function landscape(active){
  stage.landscape=active
@@ -85,7 +87,7 @@ document.addEventListener('fullscreenchange',()=>{
  }
 })
 addEventListener('resize',()=>{drag=null})
-$('auto').onclick=()=>{auto=!auto;if(mode!=='end'&&mode!=='bloom')since=t;if(auto&&mode==='bloom')show('intro');else ui()}
+$('auto').onclick=()=>{if(handSession)stopHands();auto=!auto;if(mode!=='end'&&mode!=='bloom')since=t;if(auto&&mode==='bloom')show('intro');else ui()}
 
 
 onkeydown=e=>{
@@ -169,7 +171,7 @@ function animate(now){
  requestAnimationFrame(animate)
  let dt=min(.1,(now-prevTime)/1000);prevTime=now;t+=dt
  let age=t-since
- document.body.classList.toggle('quiet',now-idle>3200&&auto&&!stream)
+ document.body.classList.toggle('quiet',now-idle>3200&&auto&&!handSession)
  $('letter').style.opacity=(pendingEnd||finished)?'0':''
  if(mode==='intro')birth=min(INTRO,birth+dt*(pendingEnd?2.3:1))
  if(mode==='intro'&&birth>=INTRO)show(pendingEnd?'end':'tree')
@@ -234,6 +236,213 @@ function animate(now){
 let finished=false
 drawLake(1.85-landing)
 show('intro');requestAnimationFrame(animate)
+
+// Camera input stays on the device. Each session owns its tracks and detector.
+let hintTimer
+function handMessage(text){
+ clearTimeout(hintTimer)
+ $('handStatus').hidden=!text
+ if($('handStatus').textContent!==text)$('handStatus').textContent=text
+}
+function handHint(){
+ if(!handSession?.ready)return
+ handMessage(!handSession.tracked?'请把手掌放在前置摄像头前':({
+  tree:'张开手掌，展开星河',cloud:'挥手旋转 · 捏合看照片 · 握拳收起',
+  photo:'张掌放回 · 握拳收起',intro:'张开手掌，展开星河'
+ })[mode]||'')
+}
+function clearHand(s){
+ s.pick?.classList.remove('pick')
+ s.pick=null
+ s.pose=s.last=''
+ s.palm=s.x=s.y=null
+ s.tracked=false
+ $('cursor').hidden=true
+ handHint()
+}
+function stopHands(message=''){
+ const s=handSession
+ handSession=null
+ if(s){
+  cancelAnimationFrame(s.raf)
+  clearTimeout(s.timeout)
+  s.worker?.terminate()
+  s.stream?.getTracks().forEach(track=>track.stop())
+  video.srcObject=null
+  try{s.model?.close()}catch{}
+  clearHand(s)
+ }
+ $('cam').textContent='开启手势'
+ $('cam').setAttribute('aria-pressed','false')
+ idle=performance.now()
+ tip()
+ handMessage(message)
+ if(message)hintTimer=setTimeout(()=>handMessage(''),6200)
+}
+function readHand(s,h,now){
+ const w=stage.width,ht=stage.height
+ if(!h){
+  if(s.tracked&&now-s.seen>260)clearHand(s)
+  return
+ }
+ s.seen=now
+ if(!s.tracked){s.tracked=true;handHint()}
+ const dist=(i,j)=>Math.hypot((h[i].x-h[j].x)*s.aspect,h[i].y-h[j].y)
+ const unit=dist(0,9)
+ if(unit<.03)return
+ const fingers=[8,12,16,20].filter(i=>dist(i,0)>dist(i-2,0)*1.16).length
+ const pinch=dist(4,8)<unit*(s.pose==='pinch'?.44:.32)
+ const pose=!fingers?'fist':pinch?'pinch':fingers===4?'open':'point'
+ const x=clamp((.85-h[8].x)/.70)*w,y=clamp((h[8].y-.1)/.72)*ht
+ s.x=s.x==null?x:mix(s.x,x,.58)
+ s.y=s.y==null?y:mix(s.y,y,.58)
+ const cursor=$('cursor')
+ cursor.hidden=false
+ cursor.style.left=s.x+'px'
+ cursor.style.top=s.y+'px'
+ cursor.classList.toggle('closed',pose==='pinch'||pose==='fist')
+ // Keep the selected card steady while the fingers move together.
+ if(mode==='cloud'&&pose!=='fist'&&(pose!=='pinch'||!s.pick)){
+  const cx=stage.rotated?ht-s.y:s.x,cy=stage.rotated?s.x:s.y
+  let best=Infinity,choice=null
+  for(const {el,i} of cards){
+   if(el.style.pointerEvents==='none'||+el.style.opacity<.15)continue
+   const b=el.getBoundingClientRect()
+   const d=Math.hypot(b.x+b.width/2-cx,b.y+b.height/2-cy)
+   if(d<best){best=d;choice={el,i}}
+  }
+  if(s.pick!==choice?.el){
+   s.pick?.classList.remove('pick')
+   s.pick=choice?.el
+   s.pick?.classList.add('pick')
+   s.card=choice?.i
+  }
+ }else if(mode!=='cloud'||pose==='fist'){
+  s.pick?.classList.remove('pick');s.pick=null
+ }
+ const palm=1-h[9].x
+ if(pose==='open'&&s.palm!=null&&mode==='cloud'&&!drag){
+  const delta=palm-s.palm
+  if(abs(delta)>.012&&abs(delta)<.30){
+   twist+=delta*4.2
+   vel=delta*.25
+  }
+ }
+ s.palm=pose==='open'?palm:null
+ if(s.pose!==pose){s.pose=pose;s.started=now;return}
+ if(now-s.started<135||s.last===pose||drag||pendingEnd)return
+ if(pose==='pinch'&&mode==='cloud'&&!s.pick)return
+ s.last=pose
+ if(pose==='open'&&['tree','intro','photo'].includes(mode))show('cloud')
+ else if(pose==='fist'&&['intro','cloud','photo'].includes(mode))show('tree')
+ else if(pose==='pinch'&&mode==='cloud'&&s.pick){
+  index=s.card
+  s.pick.classList.remove('pick');s.pick=null
+  show('photo')
+ }
+}
+function handFailure(s){
+ if(handSession===s)stopHands('手势加载失败，请检查网络后重试。仍可触屏操作')
+}
+async function loadOnPage(s){
+ if(handSession!==s||s.fallback)return
+ s.fallback=true
+ s.worker?.terminate()
+ s.worker=null
+ s.busy=false
+ try{
+  const engine=await import('./hand-engine.js?v=hands1')
+  if(handSession!==s)return
+  const model=await engine.createDetector()
+  if(handSession!==s){model.close();return}
+  s.model=model
+  handsReady(s)
+ }catch{handFailure(s)}
+}
+function handsReady(s){
+ clearTimeout(s.timeout)
+ $('cam').textContent='关闭手势'
+ if(!s.ready){
+  s.ready=true
+  if(mode==='end'||mode==='bloom')show('tree')
+  manual()
+  s.raf=requestAnimationFrame(now=>scanHand(s,now))
+ }
+ handHint()
+}
+function layoutKey(){return [stage.rotated,stage.width,stage.height,video.videoWidth,video.videoHeight].join('/')}
+function scanHand(s,now){
+ if(handSession!==s)return
+ s.raf=requestAnimationFrame(next=>scanHand(s,next))
+ if(s.busy||(!s.worker&&!s.model)||video.readyState<2||now-s.time<(s.worker?76:116)||video.currentTime===s.videoTime)return
+ s.time=now;s.videoTime=video.currentTime
+ const layout=layoutKey()
+ try{
+  if(layout!==s.layout){
+   clearHand(s)
+   s.layout=layout
+   const rotate=stage.rotated&&video.videoHeight>=video.videoWidth
+   const w=video.videoWidth,h=video.videoHeight,scale=min(1,480/max(w,h))
+   s.canvas.width=Math.round((rotate?h:w)*scale)
+   s.canvas.height=Math.round((rotate?w:h)*scale)
+   s.aspect=s.canvas.width/s.canvas.height
+   if(rotate){s.ctx.translate(0,s.canvas.height);s.ctx.rotate(-PI/2)}
+   s.ctx.scale(scale,scale)
+  }
+  s.ctx.drawImage(video,0,0)
+  if(s.worker){
+   s.busy=true
+   createImageBitmap(s.canvas).then(frame=>{
+    if(handSession!==s||!s.worker){frame.close();return}
+    s.worker.postMessage({frame,time:now,layout},[frame])
+   }).catch(()=>loadOnPage(s))
+  }else readHand(s,s.model.detectForVideo(s.canvas,now).landmarks[0],now)
+ }catch{handFailure(s)}
+}
+$('cam').onclick=async()=>{
+ if(handSession){stopHands();return}
+ if(!navigator.mediaDevices?.getUserMedia){
+  stopHands('当前浏览器无法使用摄像头，请用系统浏览器打开完整链接')
+  return
+ }
+ const s=handSession={time:0,canvas:document.createElement('canvas')}
+ if(mode==='end'||mode==='bloom'||pendingEnd){manual();show('tree')}
+ s.ctx=s.canvas.getContext('2d',{alpha:false})
+ $('cam').textContent='取消'
+ $('cam').setAttribute('aria-pressed','true')
+ handMessage('请允许使用前置摄像头 · 画面仅在本机处理')
+ tip()
+ try{
+  const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'user'},width:{ideal:640},height:{ideal:480},frameRate:{ideal:24}},audio:false})
+  if(handSession!==s){stream.getTracks().forEach(track=>track.stop());return}
+  s.stream=stream
+  stream.getVideoTracks()[0].onended=()=>{if(handSession===s)stopHands('摄像头已关闭')}
+  video.srcObject=stream
+  handMessage('正在加载手势识别 · 首次约 17 MB')
+  s.timeout=setTimeout(()=>handFailure(s),90000)
+  await video.play()
+  if(handSession!==s)return
+  if(!window.Worker||!window.OffscreenCanvas||!window.createImageBitmap)return loadOnPage(s)
+  try{
+   const worker=s.worker=new Worker('./hand-worker.js?v=hands1')
+   worker.onerror=()=>loadOnPage(s)
+   worker.onmessage=({data})=>{
+    if(handSession!==s||s.worker!==worker)return
+    if(data.failed)return loadOnPage(s)
+    if(data.ready)return handsReady(s)
+    s.busy=false
+    if(data.layout===layoutKey())readHand(s,data.points,performance.now())
+   }
+   worker.postMessage({init:true})
+  }catch{loadOnPage(s)}
+ }catch(e){
+  if(handSession!==s)return
+  stopHands(e.name==='NotAllowedError'?'未获摄像头权限，可继续触屏或在系统浏览器中重试':'摄像头不可用，请检查占用或改用系统浏览器')
+ }
+}
+addEventListener('pagehide',()=>stopHands())
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&handSession)stopHands()})
+
 
 
 
