@@ -100,6 +100,10 @@ footer{bottom:max(4%,env(safe-area-inset-bottom))}
 }
 @media(orientation:landscape) and (max-width:590px){#tip{display:none}}
 .sideways #tip{left:42%;letter-spacing:1px}
+#wish p{margin:1.3em auto 0;line-height:1.9;letter-spacing:.14em;text-wrap:balance}
+#wish p span{display:block}
+@media(orientation:landscape){#wish{width:32%;left:65%;top:29%}}
+.sideways #wish{width:32%;left:65%;top:29%}
 .sideways header button{font-size:12px;padding:9px 10px}
 @media(orientation:portrait) and (max-width:390px){
  html:not(.sideways) header{left:3%;right:3%}
