@@ -1,8 +1,8 @@
 const INTRO=11.8
 let pendingEnd=false
 const landing=4.35, launch=1.55
-const video=$('input'),point=new T.Vector3()
-let mode='intro',auto=true,index=0,stream,model,hover,epoch=0
+const point=new T.Vector3()
+let mode='intro',auto=true,index=0
 let t=0,since=0,prevTime=performance.now(),idle=prevTime,turn=0,spread=0,focus=0,drag=null,twist=0,vel=0,tilt=0,aim=0,birth=0
 let cards=Array.from({length:24},(_,i)=>{
  let el=document.createElement('div');el.className='card'
@@ -10,7 +10,7 @@ let cards=Array.from({length:24},(_,i)=>{
  $('photos').append(el);return {el,i,f:0,a:i*2.39996,h:.14+i*.035}
 })
 function tip(){
- $('tip').textContent=stream?'张掌展开 · 捏合查看 · 握拳还原':({tree:'点击展开  ·  拖动旋转',cloud:'拖动旋转  ·  点击照片放大',photo:'左右切换  ·  点击照片放回'})[mode]||''
+ $('tip').textContent=({intro:firstFullscreen?'轻触画面全屏观看':'',tree:'点击展开  ·  拖动旋转',cloud:'拖动旋转  ·  点击照片放大',photo:'左右切换  ·  点击照片放回'})[mode]||''
 }
 function ui(){
  document.body.className=mode
@@ -42,7 +42,7 @@ function show(state){
  if(state==='end')$('lake').style.opacity=0
  if(state==='tree'&&mode!=='tree'&&mode!=='intro')uniforms.direction.value=-1
  if(state==='cloud')uniforms.direction.value=1
- mode=state;since=t;hover=null;ui()
+ mode=state;since=t;ui()
 }
 function manual(){auto=false;pendingEnd=false;idle=performance.now();ui()}
 function move(n){index=(index+n+24)%24;show('photo')}
@@ -64,7 +64,10 @@ function landscape(active){
 function releaseOrientation(){
  try{screen.orientation?.unlock?.()}catch{}
 }
+landscape(startWide)
+document.addEventListener('click',tip,{capture:true})
 $('full').onclick=async()=>{
+ firstFullscreen=false
  if(stage.landscape){
   landscape(false)
   releaseOrientation()
@@ -72,9 +75,7 @@ $('full').onclick=async()=>{
   return
  }
  landscape(true)
- try{await document.documentElement.requestFullscreen?.()}catch{}
- if(!stage.landscape)return
- try{await screen.orientation?.lock?.('landscape')}catch{}
+ await requestWide()
  if(!stage.landscape)releaseOrientation()
  resize()
 }
@@ -118,7 +119,7 @@ onpointerup=e=>{
  if(!drag)return
  let {total,el}=drag;drag=null
  if(total>6)return
- if(mode==='intro'){show('tree');return}
+ if(mode==='intro'){if(!firstFullscreen)show('tree');return}
  manual()
  if(mode==='photo')back()
  else if(el&&mode==='cloud'){index=cards.findIndex(c=>c.el===el);show('photo')}
@@ -169,7 +170,7 @@ function animate(now){
  requestAnimationFrame(animate)
  let dt=min(.1,(now-prevTime)/1000);prevTime=now;t+=dt
  let age=t-since
- document.body.classList.toggle('quiet',now-idle>3200&&auto&&!stream)
+ document.body.classList.toggle('quiet',now-idle>3200&&auto)
  $('letter').style.opacity=(pendingEnd||finished)?'0':''
  if(mode==='intro')birth=min(INTRO,birth+dt*(pendingEnd?2.3:1))
  if(mode==='intro'&&birth>=INTRO)show(pendingEnd?'end':'tree')

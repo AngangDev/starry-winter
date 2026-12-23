@@ -263,7 +263,8 @@ function particles(){
  let cloud=new T.Points(geo,mat);cloud.frustumCulled=false;scene.add(cloud)
 }
 // Use the landscape viewport even in browsers that keep the phone in portrait.
-const stage={landscape:false,rotated:false,width:0,height:0}
+const stage={landscape:startWide,rotated:false,width:0,height:0}
+document.documentElement.classList.remove('boot-wide')
 function resize(){
  stage.rotated=stage.landscape&&innerHeight>innerWidth
  const w=stage.rotated?innerHeight:innerWidth,h=stage.rotated?innerWidth:innerHeight

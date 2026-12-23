@@ -29,7 +29,6 @@ button:hover{background:#59395999;border-color:wheat}button:focus-visible{outlin
 :is(.cloud,.photo) :is(#prev,#next){display:inline-block}
 #tip{position:absolute;top:4.6%;left:25%;transform:translateX(-50%);color:#fff2db;font-size:12px;text-shadow:0 1px 4px black;letter-spacing:2px;text-align:center;transition:.4s}
 .quiet :is(header,footer,#tip){opacity:0}
-#cursor{position:fixed;pointer-events:none;border:2px solid #ffcba2;width:28px;height:28px;border-radius:50%;box-shadow:0 0 15px gold;transform:translate(-50%,-50%);z-index:9}
 #warning{position:absolute;left:10%;top:35%;background:black;padding:20px;z-index:10}
 @media(max-aspect-ratio:1/1){#letter{top:12%;left:0;width:100%;text-align:center}#letter br{display:none}#letter h1{font-size:11vw}p{margin-top:1em;letter-spacing:.1em}#wish{top:13%;left:0;width:100%}#wish h1{font-size:10vw}
 button{font-size:11px;padding:8px 9px}#controls{bottom:120%}#tip{top:8.5%;left:50%;width:95%}}
@@ -64,4 +63,16 @@ html{overflow:hidden;background:black}
 @media(max-height:490px){#tip{font-size:12px}button,#main{padding:9px 12px}#wish p,#letter p{font-size:12px}}
 @media(max-width:650px){#controls{bottom:125%}}
 @supports not (display:grid){#gate{display:block}}
+@media(orientation:portrait){
+ .boot-wide body{position:fixed;top:0;left:0;width:100vh;height:100vw;width:100dvh;height:100dvw;transform-origin:0 0;transform:translateX(100vw) rotate(90deg)}
+}
+:is(.boot-wide,.sideways) #gate h1{font-size:clamp(34px,min(10vh,18vw),90px)}
+:is(.boot-wide,.sideways) #gate p{max-width:84vh;margin:14px auto}
+#tip{pointer-events:none}
+header,footer{left:max(6%,env(safe-area-inset-left));right:max(6%,env(safe-area-inset-right))}
+header{top:max(3%,env(safe-area-inset-top))}
+footer{bottom:max(4%,env(safe-area-inset-bottom))}
+.sideways header,.sideways footer{left:max(6%,env(safe-area-inset-top));right:max(6%,env(safe-area-inset-bottom))}
+.sideways header{top:max(3%,env(safe-area-inset-right))}
+.sideways footer{bottom:max(4%,env(safe-area-inset-left))}
 
