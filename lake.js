@@ -23,8 +23,8 @@ const drawLake=(()=>{
  c.fillStyle='#fff7ec';c.fill();c.restore()
  }
  function setup(){
- cacheW=innerWidth;cacheH=innerHeight;let d=min(devicePixelRatio,1.6,1800/innerWidth)
- W=source.width=land.width=screen.width=Math.round(innerWidth*d);H=source.height=land.height=screen.height=Math.round(innerHeight*d)
+ cacheW=stage.width;cacheH=stage.height;let d=min(devicePixelRatio,1.6,1800/stage.width)
+ W=source.width=land.width=screen.width=Math.round(stage.width*d);H=source.height=land.height=screen.height=Math.round(stage.height*d)
  X=W*.5;Y=H*.758;L=min(H*.652,W*.73);line=H*.624
  let gradient=g.createLinearGradient(0,0,0,line)
  ;['#010315','#050925','#0c1240','#523e72'].forEach((v,i)=>gradient.addColorStop([0,.55,.87,1][i],v))
@@ -64,7 +64,7 @@ const drawLake=(()=>{
  }
  setup()
  return function lake(age){
- if(cacheW!==innerWidth||cacheH!==innerHeight)setup()
+ if(cacheW!==stage.width||cacheH!==stage.height)setup()
  c.globalCompositeOperation='source-over';c.globalAlpha=1;c.drawImage(land,0,0)
  c.globalCompositeOperation='lighter'
  let hit=age-1.85,flight=hit+landing-launch
@@ -148,6 +148,7 @@ const drawLake=(()=>{
  c.globalAlpha=1;c.globalCompositeOperation='source-over'
  }
 })()
+
 
 
 

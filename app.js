@@ -52,13 +52,46 @@ $('main').onclick=()=>{if(mode!=='intro')manual();main()}
 $('prev').onclick=()=>{manual();move(-1)};$('next').onclick=()=>{manual();move(mode==='cloud'?0:1)}
 $('replay').onclick=()=>{auto=true;show('intro')}
 $('end').onclick=()=>{manual();show('end')}
-$('full').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen().then(()=>screen.orientation?.lock?.('landscape')).catch(()=>{})
+function landscape(active){
+ stage.landscape=active
+ idle=performance.now()
+ drag=null
+ const button=$('full')
+ button.textContent=button.title=active?'退出横屏':'横屏观看'
+ button.setAttribute('aria-pressed',String(active))
+ resize()
+}
+function releaseOrientation(){
+ try{screen.orientation?.unlock?.()}catch{}
+}
+$('full').onclick=async()=>{
+ if(stage.landscape){
+  landscape(false)
+  releaseOrientation()
+  if(document.fullscreenElement)try{await document.exitFullscreen()}catch{}
+  return
+ }
+ landscape(true)
+ try{await document.documentElement.requestFullscreen?.()}catch{}
+ if(!stage.landscape)return
+ try{await screen.orientation?.lock?.('landscape')}catch{}
+ if(!stage.landscape)releaseOrientation()
+ resize()
+}
+document.addEventListener('fullscreenchange',()=>{
+ if(!document.fullscreenElement&&stage.landscape){
+  landscape(false)
+  releaseOrientation()
+ }
+})
+addEventListener('resize',()=>{drag=null})
 $('auto').onclick=()=>{auto=!auto;if(mode!=='end'&&mode!=='bloom')since=t;if(auto&&mode==='bloom')show('intro');else ui()}
 
 
 onkeydown=e=>{
  if(e.target.tagName==='BUTTON'&&e.key==='Enter')return
  idle=performance.now()
+ if(e.key==='Escape'&&stage.landscape){$('full').click();return}
  if(['Escape','ArrowLeft','ArrowRight',' '].includes(e.key)){
  e.preventDefault();manual()
  if(e.key===' ')main();else if(e.key==='Escape')back();else move(e.key==='ArrowLeft'?-1:1)
@@ -74,6 +107,7 @@ onpointermove=e=>{
  if(!drag)return
  let dx=e.clientX-drag.x,dy=e.clientY-drag.y
  drag.total+=abs(dx)+abs(dy);drag.x=e.clientX;drag.y=e.clientY
+ if(stage.rotated)[dx,dy]=[dy,-dx]
  if(drag.total>5&&['tree','cloud'].includes(mode)){
  if(auto)manual()
  vel=dx*.005;twist+=vel;aim=max(-.4,min(.4,aim+dy*.002))
@@ -91,7 +125,7 @@ onpointerup=e=>{
  else main()
 }
 function drawCards(dt){
- let w=innerWidth,h=innerHeight,boxes=[]
+ let w=stage.width,h=stage.height,boxes=[]
  for(let card of cards){
  let {i,a,h:q,el}=card
  let chosen=mode==='photo'&&i===index
@@ -200,6 +234,7 @@ function animate(now){
 let finished=false
 drawLake(1.85-landing)
 show('intro');requestAnimationFrame(animate)
+
 
 
 

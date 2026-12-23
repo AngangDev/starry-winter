@@ -262,13 +262,24 @@ function particles(){
  let mat=new T.ShaderMaterial({uniforms,vertexShader:vs,fragmentShader:fs,transparent:true,premultipliedAlpha:true,depthWrite:false,blending:T.AdditiveBlending})
  let cloud=new T.Points(geo,mat);cloud.frustumCulled=false;scene.add(cloud)
 }
+// Use the landscape viewport even in browsers that keep the phone in portrait.
+const stage={landscape:false,rotated:false,width:0,height:0}
 function resize(){
- const d=min(devicePixelRatio,1.65,2100/innerWidth)
- render.setPixelRatio(d);render.setSize(innerWidth,innerHeight,false)
- camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix()
- uniforms.pixel.value=innerHeight*d*1.238
+ stage.rotated=stage.landscape&&innerHeight>innerWidth
+ const w=stage.rotated?innerHeight:innerWidth,h=stage.rotated?innerWidth:innerHeight
+ const root=document.documentElement
+ root.classList.toggle('sideways',stage.rotated)
+ root.style.setProperty('--stage-w',w+'px')
+ root.style.setProperty('--stage-h',h+'px')
+ if(stage.width===w&&stage.height===h)return
+ stage.width=w;stage.height=h
+ const d=min(devicePixelRatio,1.65,2100/w)
+ render.setPixelRatio(d);render.setSize(w,h,false)
+ camera.aspect=w/h;camera.updateProjectionMatrix()
+ uniforms.pixel.value=h*d*1.238
 }
 stars();particles();resize();addEventListener('resize',resize)
+
 
 
 

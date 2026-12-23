@@ -45,8 +45,23 @@ button{font-size:11px;padding:8px 9px}#controls{bottom:120%}#tip{top:8.5%;left:5
 .spark{font:72px Georgia;margin-bottom:14px;color:#ffdeae;text-shadow:0 0 19px #ffd492}
 button,#main,#tip{font-size:14px}
 #prev,#next{font:14px sans-serif;padding:10px}
-#full{display:inline-block}
+#full{display:inline-block;white-space:nowrap;min-height:40px}
+html{overflow:hidden;background:black}
+.sideways body{position:fixed;top:0;left:0;width:var(--stage-w);height:var(--stage-h);transform-origin:0 0;transform:translateX(var(--stage-h)) rotate(90deg)}
+.sideways #letter{top:auto;left:6%;bottom:16%;width:auto;text-align:left}
+.sideways #letter br{display:inline}
+.sideways #letter h1{font-size:clamp(36px,5.7vh,11vw)}
+.sideways #letter em{margin-left:3.3vh}
+.sideways #wish{left:67%;top:36%;width:auto}
+.sideways #wish h1{font-size:min(4.3vh,8vw)}
+.sideways #wish p,.sideways #letter p{font-size:12px}
+.sideways #tip{top:5%;width:auto;font-size:12px}
+.sideways #controls{bottom:auto}
+.sideways #main,.sideways button{padding:9px 12px}
+@media(max-height:660px) and (orientation:portrait){.sideways #tip{display:none}.sideways #controls{bottom:115%}}
+@media(orientation:portrait){html:not(.sideways) #tip{top:11%;pointer-events:none}html:not(.sideways) #letter{top:15%}}
 @media(orientation:portrait){#tip{top:8.5%}#letter{top:13%}}
 @media(max-height:490px){#tip{font-size:12px}button,#main{padding:9px 12px}#wish p,#letter p{font-size:12px}}
 @media(max-width:650px){#controls{bottom:125%}}
 @supports not (display:grid){#gate{display:block}}
+
