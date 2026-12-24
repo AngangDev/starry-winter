@@ -8,6 +8,11 @@ name: Sync winter site to Oray
         type: boolean
         required: false
         default: false
+      music:
+        description: "使用 music 目录的预加载音乐版（不勾选使用根目录版）"
+        type: boolean
+        required: false
+        default: false
   push:
     branches: [main]
     paths:
@@ -41,19 +46,38 @@ jobs:
           persist-credentials: false
 
       - name: Pack only the public site
+        env:
+          USE_MUSIC: ${{ github.event_name == 'workflow_dispatch' && inputs.music == true }}
         shell: python
         run: |
           import os, pathlib, zipfile
           names = ('app.js font-license.txt index.html lake.js scene.js script.woff2 '
                    'style.css three-license.txt three.js unlock.js winter.bin').split()
+          sources = {name: pathlib.Path(name) for name in names}
+          music = os.environ['USE_MUSIC'] == 'true'
+          if music:
+              folder = pathlib.Path('music')
+              if folder.is_symlink() or not folder.is_dir():
+                  raise SystemExit('Missing or unsafe music directory')
+              for name in ('index.html', 'unlock.js', 'app.js', 'sound.js',
+                           'opening.mp3', 'album.mp3', 'finale.mp3', 'glint.mp3'):
+                  sources[name] = folder / name
           archive = pathlib.Path(os.environ['RUNNER_TEMP']) / 'winter-site.zip'
           with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as z:
-              for name in names:
-                  f = pathlib.Path(name)
+              for name, f in sources.items():
                   if f.is_symlink() or not f.is_file() or not f.stat().st_size:
                       raise SystemExit('Missing or unsafe file: ' + name)
-                  z.write(f, name)
-          print('Packed', len(names), 'files,', archive.stat().st_size, 'bytes')
+                  if music and name in ('index.html', 'unlock.js'):
+                      # Oray serves the selected page at the existing site root.
+                      data = f.read_bytes()
+                      for asset in ('style.css', 'script.woff2', 'winter.bin', 'three.js', 'scene.js', 'lake.js'):
+                          data = data.replace(b'../' + asset.encode(), b'./' + asset.encode())
+                      if b'../' in data:
+                          raise SystemExit('Unexpected parent path in ' + name)
+                      z.writestr(name, data)
+                  else:
+                      z.write(f, name)
+          print('Packed', len(sources), 'files,', archive.stat().st_size, 'bytes')
 
       - name: Get the pinned Oray Linux CLI
         shell: bash
@@ -142,4 +166,4 @@ jobs:
                   break
           if pending:
               raise SystemExit('Update sent. Could not verify these live files: ' + ', '.join(pending))
-          print('All 11 live files match.')
+          print('All', len(expected), 'live files match.')
