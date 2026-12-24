@@ -1,0 +1,138 @@
+name: Sync winter site to Oray
+
+"on":
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "更新花生壳原站（不勾选仅检查授权、文件和网址）"
+        type: boolean
+        required: false
+        default: false
+  push:
+    branches: [main]
+    paths:
+      - app.js
+      - font-license.txt
+      - index.html
+      - lake.js
+      - scene.js
+      - script.woff2
+      - style.css
+      - three-license.txt
+      - three.js
+      - unlock.js
+      - winter.bin
+
+permissions:
+  contents: read
+
+concurrency:
+  group: winter-oray-production
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.repository == 'AngangDev/starry-winter' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Pack only the public site
+        shell: python
+        run: |
+          import os, pathlib, zipfile
+          names = ('app.js font-license.txt index.html lake.js scene.js script.woff2 '
+                   'style.css three-license.txt three.js unlock.js winter.bin').split()
+          archive = pathlib.Path(os.environ['RUNNER_TEMP']) / 'winter-site.zip'
+          with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as z:
+              for name in names:
+                  f = pathlib.Path(name)
+                  if f.is_symlink() or not f.is_file() or not f.stat().st_size:
+                      raise SystemExit('Missing or unsafe file: ' + name)
+                  z.write(f, name)
+          print('Packed', len(names), 'files,', archive.stat().st_size, 'bytes')
+
+      - name: Get the pinned Oray Linux CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --proto '=https' --proto-redir '=https' --fail --silent --show-error --location \
+            --retry 2 --max-time 50 --output "$RUNNER_TEMP/hsk" \
+            https://dw.oray.com/onion/cli/hsk-cli-linux-amd64-v0.11.25
+          chmod 700 "$RUNNER_TEMP/hsk"
+
+      - name: Check ownership and update only the existing site
+        shell: python
+        env:
+          HSK_API_KEY: ${{ secrets.HSK_API_KEY }}
+          PUBLISH: ${{ github.event_name == 'push' || inputs.publish == true }}
+        run: |
+          import json, os, pathlib, subprocess, tempfile, urllib.parse
+          temp = pathlib.Path(os.environ['RUNNER_TEMP'])
+          resource = '1798077798086142928'
+          key = os.environ.pop('HSK_API_KEY', '').strip()
+          if not key:
+              raise SystemExit('Set HSK_API_KEY in GitHub Actions secrets first.')
+
+          def call(cmd, *args):
+              p = subprocess.run([str(temp/'hsk'), cmd, '-resource-id', resource, *args],
+                                 cwd=home, env={'HOME': home, 'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8'},
+                                 stdin=subprocess.DEVNULL, capture_output=True, timeout=120)
+              if p.returncode:
+                  raise SystemExit(cmd + ' failed. Check Oray access, API key scope and resource ownership.')
+              try:
+                  result = json.loads(p.stdout)
+              except ValueError:
+                  raise SystemExit(cmd + ' returned invalid JSON.')
+              if result.get('success') is False:
+                  raise SystemExit(cmd + ' was rejected by Oray.')
+              return result.get('data') or result
+
+          def check():
+              data = call('file-hosting-detail')
+              url = urllib.parse.urlsplit(data.get('public_url') or '')
+              if (url.scheme != 'https' or url.netloc != 'gicp.fun' or
+                  url.path.rstrip('/') != '/s/vgofgk' or data.get('not_found') or
+                  str(data.get('resource_id', resource)) != resource):
+                  raise SystemExit('Unexpected Oray resource or URL. Check the resource before publishing.')
+
+          with tempfile.TemporaryDirectory(dir=temp) as home:
+              config = pathlib.Path(home) / '.hsk'
+              config.mkdir(mode=0o700)
+              (config/'api_key.json').write_text(json.dumps({'file_hosting': key}))
+              check()
+              if os.environ['PUBLISH'] != 'true':
+                  print('Preflight passed. No update sent.')
+              else:
+                  call('file-hosting-update', str(temp/'winter-site.zip'))
+                  check()
+                  print('Existing Oray resource updated. URL verified.')
+
+      - name: Compare live files to the ZIP
+        if: github.event_name == 'push' || inputs.publish == true
+        shell: python
+        run: |
+          import concurrent.futures, os, pathlib, time, urllib.request, zipfile
+          base = 'https://gicp.fun/s/vgofgk/'
+          with zipfile.ZipFile(pathlib.Path(os.environ['RUNNER_TEMP'])/'winter-site.zip') as z:
+              expected = {n: z.read(n) for n in z.namelist()}
+          def matches(name):
+              url = base + ('' if name == 'index.html' else name)
+              try:
+                  with urllib.request.urlopen(url, timeout=12) as r:
+                      return r.geturl() == url and r.read(len(expected[name])+1) == expected[name]
+              except OSError:
+                  return False
+          pending = list(expected)
+          for delay in (0, 8, 18):
+              time.sleep(delay)
+              with concurrent.futures.ThreadPoolExecutor(4) as pool:
+                  pending = [n for n, ok in zip(pending, pool.map(matches, pending)) if not ok]
+              if not pending:
+                  break
+          if pending:
+              raise SystemExit('Update sent. Could not verify these live files: ' + ', '.join(pending))
+          print('All 11 live files match.')
