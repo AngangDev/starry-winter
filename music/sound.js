@@ -11,7 +11,7 @@
   // Download the small cues first. No audio request blocks the encrypted album.
   function fetchClip(name) {
     if (!files.has(name)) {
-      const job = fetch(name + '.mp3').then(r => {
+      const job = fetch(name + '.mp3' + (name === 'glint' ? '' : '?v=softstrings2')).then(r => {
         if (!r.ok) throw Error(name)
         return r.arrayBuffer()
       }).catch(() => { files.delete(name); return null })
