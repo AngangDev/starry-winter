@@ -17,6 +17,11 @@ name: Sync winter site to Oray
     branches: [main]
     paths:
       - app.js
+      - sound.js
+      - opening.mp3
+      - album.mp3
+      - finale.mp3
+      - glint.mp3
       - font-license.txt
       - index.html
       - lake.js
@@ -52,7 +57,8 @@ jobs:
         run: |
           import os, pathlib, zipfile
           names = ('app.js font-license.txt index.html lake.js scene.js script.woff2 '
-                   'style.css three-license.txt three.js unlock.js winter.bin').split()
+                   'style.css three-license.txt three.js unlock.js winter.bin '
+                   'sound.js opening.mp3 album.mp3 finale.mp3 glint.mp3').split()
           sources = {name: pathlib.Path(name) for name in names}
           music = os.environ['USE_MUSIC'] == 'true'
           if music:
@@ -79,7 +85,30 @@ jobs:
                       z.write(f, name)
           print('Packed', len(sources), 'files,', archive.stat().st_size, 'bytes')
 
+      - name: Skip redundant uploads when the live release already matches
+        id: live
+        if: github.event_name == 'push'
+        shell: python
+        run: |
+          import concurrent.futures, os, pathlib, urllib.request, zipfile
+          base = 'https://gicp.fun/s/vgofgk/'
+          with zipfile.ZipFile(pathlib.Path(os.environ['RUNNER_TEMP'])/'winter-site.zip') as z:
+              expected = {n: z.read(n) for n in z.namelist()}
+          def matches(name):
+              url = base + ('' if name == 'index.html' else name)
+              try:
+                  with urllib.request.urlopen(url, timeout=12) as r:
+                      return r.geturl() == url and r.read(len(expected[name])+1) == expected[name]
+              except OSError:
+                  return False
+          with concurrent.futures.ThreadPoolExecutor(4) as pool:
+              if all(pool.map(matches, expected)):
+                  print('All', len(expected), 'live files match. No upload needed.')
+                  with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
+                      print('current=true', file=out)
+
       - name: Get the pinned Oray Linux CLI
+        if: steps.live.outputs.current != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -90,6 +119,7 @@ jobs:
           chmod 700 "$RUNNER_TEMP/hsk"
 
       - name: Check ownership and update only the existing site
+        if: steps.live.outputs.current != 'true'
         shell: python
         env:
           HSK_API_KEY: ${{ secrets.HSK_API_KEY }}
@@ -143,7 +173,7 @@ jobs:
                   print('Existing Oray resource updated. URL verified.')
 
       - name: Compare live files to the ZIP
-        if: github.event_name == 'push' || inputs.publish == true
+        if: steps.live.outputs.current != 'true' && (github.event_name == 'push' || inputs.publish == true)
         shell: python
         run: |
           import concurrent.futures, os, pathlib, time, urllib.request, zipfile
