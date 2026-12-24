@@ -4,9 +4,10 @@ const landing=4.35, launch=1.55
 const point=new T.Vector3()
 let mode='intro',auto=true,index=0
 let t=0,since=0,prevTime=performance.now(),idle=prevTime,turn=0,spread=0,focus=0,drag=null,twist=0,vel=0,tilt=0,aim=0,birth=0
-let cards=Array.from({length:24},(_,i)=>{
+let cards=albumImages.map((image,i)=>{
  let el=document.createElement('div');el.className='card'
- el.innerHTML='<img draggable="false" src="'+window.photoURLs[i]+'"><div>Our Christmas<small>✧　'+String(i+1).padStart(2,'0')+' / 24</small></div>'
+ el.innerHTML='<div>Our Christmas<small>✧　'+String(i+1).padStart(2,'0')+' / 24</small></div>'
+ el.prepend(image)
  $('photos').append(el);return {el,i,f:0,a:i*2.39996,h:.14+i*.035}
 })
 function tip(){
@@ -42,7 +43,12 @@ function show(state){
  if(state==='end')$('lake').style.opacity=0
  if(state==='tree'&&mode!=='tree'&&mode!=='intro')uniforms.direction.value=-1
  if(state==='cloud')uniforms.direction.value=1
+ const leavingFinal=mode==='end'||mode==='bloom'
  mode=state;since=t;ui()
+ if(state==='intro')window.winterSound?.start()
+ else if(state==='end')window.winterSound?.finish()
+ else if(leavingFinal)window.winterSound?.browse()
+ if(state==='photo'&&!auto)window.winterSound?.glint()
 }
 function manual(){auto=false;pendingEnd=false;idle=performance.now();ui()}
 function move(n){index=(index+n+24)%24;show('photo')}
