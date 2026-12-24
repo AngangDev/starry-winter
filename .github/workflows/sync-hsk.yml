@@ -62,6 +62,7 @@ jobs:
           curl --proto '=https' --proto-redir '=https' --fail --silent --show-error --location \
             --retry 2 --max-time 50 --output "$RUNNER_TEMP/hsk" \
             https://dw.oray.com/onion/cli/hsk-cli-linux-amd64-v0.11.25
+          echo "b1a6fd3175a1b7524f39ea182ab4647a35e27b81fcb3854bc21e71f95a33ec26  $RUNNER_TEMP/hsk" | sha256sum --check -
           chmod 700 "$RUNNER_TEMP/hsk"
 
       - name: Check ownership and update only the existing site
@@ -83,13 +84,19 @@ jobs:
                                  stdin=subprocess.DEVNULL, capture_output=True, timeout=120)
               if p.returncode:
                   raise SystemExit(cmd + ' failed. Check Oray access, API key scope and resource ownership.')
-              try:
-                  result = json.loads(p.stdout)
-              except ValueError:
-                  raise SystemExit(cmd + ' returned invalid JSON.')
-              if result.get('success') is False:
-                  raise SystemExit(cmd + ' was rejected by Oray.')
-              return result.get('data') or result
+              # The CLI can print a notice before its one-line JSON response.
+              for line in p.stdout.splitlines():
+                  try:
+                      result = json.loads(line)
+                  except ValueError:
+                      continue
+                  if not isinstance(result, dict):
+                      continue
+                  if result.get('success') is False:
+                      raise SystemExit(cmd + ' was rejected by Oray.')
+                  if result.get('success') is True or 'public_url' in result:
+                      return result.get('data') or result
+              raise SystemExit(cmd + ' returned no recognized status. Check Oray before retrying.')
 
           def check():
               data = call('file-hosting-detail')
