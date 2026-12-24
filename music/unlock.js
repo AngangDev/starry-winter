@@ -3,7 +3,7 @@ const startWide=navigator.maxTouchPoints>0||matchMedia('(pointer:coarse)').match
 const begin=document.getElementById('begin')
 const panels=document.querySelectorAll('header,footer')
 panels.forEach(panel=>panel.inert=true)
-let invited=false,loaded=false,playing=false,explicitFullscreen=false
+let invited=false,explicitFullscreen=false
 const screenButton=document.getElementById('screenMode'),screenNotice=document.getElementById('screenNotice')
 let wideOrientation=startWide,screenCheck,noticeTimeout
 function isFullscreen(){
@@ -57,9 +57,13 @@ function leaveFullscreen(){
 for(const event of ['fullscreenchange','webkitfullscreenchange'])document.addEventListener(event,updateScreen)
 for(const event of ['fullscreenerror','webkitfullscreenerror'])document.addEventListener(event,screenHelp)
 screenButton.onclick=()=>isFullscreen()?leaveFullscreen():requestWide()
-function reveal(){
- if(!invited||!loaded||playing)return
- playing=true
+function acceptInvitation(){
+ if(invited||begin.hidden)return
+ invited=true
+ begin.disabled=true
+ window.winterSound.activate()
+ requestWide(false)
+ gate.classList.remove('waiting')
  gate.classList.add('leaving')
  playOpening()
  setTimeout(()=>{
@@ -67,60 +71,95 @@ function reveal(){
   panels.forEach(panel=>panel.inert=false)
  },950)
 }
-function acceptInvitation(){
- if(invited||begin.hidden)return
- invited=true
- window.winterSound?.activate()
- requestWide(false)
- begin.disabled=true
- gate.classList.remove('waiting')
- if(!loaded)begin.textContent='正在点亮星光…'
- reveal()
+
+// Attach the same decoded image objects to the animated cards.
+const albumImages=Array.from({length:24},()=>{
+ const img=new Image()
+ img.draggable=false
+ img.decoding='async'
+ return img
+})
+async function decodePhotos(){
+ const bytes=Uint8Array.from(atob(inviteCode.replace(/-/g,'+').replace(/_/g,'/')+'='),x=>x.charCodeAt(0))
+ const key=await crypto.subtle.importKey('raw',bytes,'AES-GCM',false,['decrypt'])
+ const file=await earlyAssets.photos
+ delete earlyAssets.photos
+ if(!file)throw Error('network')
+ const packed=new Uint8Array(file)
+ const raw=await crypto.subtle.decrypt({name:'AES-GCM',iv:packed.subarray(0,12)},key,packed.subarray(12))
+ const lengths=new DataView(raw)
+ let off=0
+ const urls=albumImages.map(()=>{
+  const size=lengths.getUint32(off);off+=4
+  if(!size||off+size>raw.byteLength)throw Error('album')
+  const blob=new Blob([new Uint8Array(raw,off,size)],{type:'image/webp'})
+  off+=size
+  return URL.createObjectURL(blob)
+ })
+ if(off!==raw.byteLength)throw Error('album')
+ await Promise.all(albumImages.map(async(img,i)=>{
+  if(img.decode){
+   img.src=urls[i]
+   await img.decode()
+  }else{
+   await new Promise((ok,fail)=>{
+    img.onload=ok;img.onerror=fail;img.src=urls[i]
+   })
+  }
+  if(!img.naturalWidth)throw Error('album')
+ }))
 }
+
+async function prepareScene(){
+ // Ordered classic scripts download in parallel while the media decodes.
+ const urls=['../three.js?v=starlight4','../scene.js?v=starlight4','../lake.js?v=starlight4','app.js?v=ready3']
+ await Promise.all(urls.map(url=>new Promise((ok,fail)=>{
+  const s=document.createElement('script')
+  s.async=false
+  s.src=url
+  s.onload=ok
+  s.onerror=()=>fail(Error('network'))
+  document.body.append(s)
+ })))
+ if(!document.getElementById('warning').hidden||typeof playOpening!=='function'||
+    typeof drawLake!=='function'||document.querySelectorAll('#photos .card img').length!==24)throw Error('graphics')
+ camera.position.set(0,0,8.3)
+ camera.lookAt(0,0,0)
+ if(render.compileAsync)await render.compileAsync(scene,camera)
+ render.render(scene,camera)
+ if(render.getContext().isContextLost())throw Error('graphics')
+}
+
 async function enter(){
- const code=location.hash.slice(1).split(/[?&]/)[0]
- if(!/^[A-Za-z0-9_-]{43}$/.test(code)){
+ if(!validInvite){
   note.textContent='请扫描专属二维码，或打开包含 # 后内容的完整链接。'
   return
  }
  if(!window.crypto?.subtle){note.textContent='请用系统浏览器打开完整链接。';return}
- if(startWide)document.documentElement.classList.add('boot-wide')
- note.hidden=true
- begin.hidden=false
- window.winterSound?.preload()
- gate.classList.add('waiting')
- gate.addEventListener('click',acceptInvitation,{once:true})
+ gate.setAttribute('aria-busy','true')
+ let timeout
  try{
-  const bytes=Uint8Array.from(atob(code.replace(/-/g,'+').replace(/_/g,'/')+'='),x=>x.charCodeAt(0))
-  const key=await crypto.subtle.importKey('raw',bytes,'AES-GCM',false,['decrypt'])
-  const res=await fetch('../winter.bin')
-  if(!res.ok)throw Error('network')
-  const packed=new Uint8Array(await res.arrayBuffer())
-  const raw=await crypto.subtle.decrypt({name:'AES-GCM',iv:packed.subarray(0,12)},key,packed.subarray(12))
-  const lengths=new DataView(raw)
-  let off=0
-  window.photoURLs=Array.from({length:24},()=>{
-   const length=lengths.getUint32(off);off+=4
-   let url=URL.createObjectURL(new Blob([raw.slice(off,off+length)],{type:'image/webp'}))
-   off+=length;return url
-  })
-  if(off!==raw.byteLength)throw Error()
-  for(const name of ['three','scene','lake','app']){
-   await new Promise((ok,fail)=>{
-    const s=document.createElement('script')
-    s.onload=ok;s.onerror=fail;s.src=name==='app'?'app.js':'../'+name+'.js?v=starlight4';document.body.append(s)
-   })
-   if(!document.getElementById('warning').hidden)throw Error('graphics')
-  }
-  if(typeof playOpening!=='function')throw Error('graphics')
-  loaded=true
-  reveal()
+  if(!window.winterSound)throw Error('network')
+  const pending=Promise.all([
+   prepareScene(), decodePhotos(), window.winterSound.preload(earlyAssets),
+   document.fonts?.load('1em script','Merry Christmas')
+  ])
+  await Promise.race([pending,new Promise((_,fail)=>{
+   timeout=setTimeout(()=>fail(Error('timeout')),95000)
+  })])
+  note.hidden=true
+  begin.hidden=false
+  gate.classList.add('waiting')
+  gate.addEventListener('click',acceptInvitation,{once:true})
  }catch(e){
-  gate.classList.remove('waiting')
-  begin.hidden=true
-  note.hidden=false
-  note.textContent=e.name==='OperationError'?'链接不完整，请重新扫描二维码。':e.message==='graphics'?'当前浏览器没有开启 WebGL 2，请用系统浏览器打开。':'加载失败，请检查网络或在系统浏览器中重试。'
+  note.textContent=e.name==='OperationError'?'链接不完整，请重新扫描二维码。':
+   e.message==='graphics'?'当前浏览器没有开启 WebGL 2，请用系统浏览器打开。':
+   e.message==='audio'?'音乐未能解码，请重新加载或换用系统浏览器。':
+   '加载失败，请检查网络或在系统浏览器中重试。'
   document.getElementById('retry').hidden=false
+ }finally{
+  clearTimeout(timeout)
+  gate.removeAttribute('aria-busy')
  }
 }
 window.onhashchange=()=>location.reload()
@@ -174,6 +213,6 @@ function drawInvitation(){
   star.textContent='✦';gate.append(star)
  }
 }
-drawInvitation()
 enter()
+drawInvitation()
 

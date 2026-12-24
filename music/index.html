@@ -3,8 +3,45 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow,noarchive"><meta name="referrer" content="no-referrer"><title>星光圣诞树 · Merry Christmas</title>
 <link rel="icon" href="data:,">
+<link rel="preload" href="../style.css?v=starlight5" as="style">
+<link rel="preload" href="../script.woff2" as="font" type="font/woff2" crossorigin>
+<script defer src="sound.js?v=ready3"></script>
+<script defer src="unlock.js?v=ready3"></script>
+<script>
+// Start the two largest downloads during HTML parsing, before CSS and scene setup.
+const inviteCode=location.hash.slice(1).split(/[?&]/)[0]
+const validInvite=/^[A-Za-z0-9_-]{43}$/.test(inviteCode)
+async function readAsset(url){
+ const abort=new AbortController()
+ const deadline=setTimeout(()=>abort.abort(),90000)
+ try{
+  const response=await fetch(url,{signal:abort.signal})
+  if(!response.ok)throw Error('network')
+  return await response.arrayBuffer()
+ }finally{clearTimeout(deadline)}
+}
+const earlyAssets={}
+if(validInvite && window.crypto?.subtle){
+ if(navigator.maxTouchPoints>0||matchMedia('(pointer:coarse)').matches)document.documentElement.classList.add('boot-wide')
+ for(const [name,url] of Object.entries({photos:'../winter.bin',album:'album.mp3?v=softstrings2',
+     opening:'opening.mp3?v=softstrings2',finale:'finale.mp3?v=softstrings2',glint:'glint.mp3'})){
+  earlyAssets[name]=readAsset(url).catch(()=>null)
+ }
+}
+window.addEventListener('DOMContentLoaded',()=>{
+ if(typeof enter!=='function'){
+  document.getElementById('note').textContent='加载失败，请重试。'
+  document.getElementById('retry').hidden=false
+ }
+})
+</script>
 <link rel="stylesheet" href="../style.css?v=starlight5">
 <style>
+#gate[aria-busy="true"] #note{display:grid;place-items:center;box-sizing:border-box;margin:7.4vmin auto 0;height:clamp(46px,11vmin,60px);font-size:clamp(14px,3.5vmin,19px);letter-spacing:.1em}
+@media(prefers-reduced-motion:no-preference){
+ #gate.waiting #begin{animation:arrive .42s ease-out}
+ @keyframes arrive{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}
+}
 #sound{padding:8px 10px;display:grid;place-items:center}
 #sound[aria-pressed="true"] .off,#sound[aria-pressed="false"] .on{display:none}
 #sound[aria-pressed="false"]{color:#d6d0c9}
@@ -42,5 +79,5 @@
  </div>
 </section>
 <div id="screenNotice" role="status" hidden></div>
-<script src="sound.js?v=softstrings2"></script><script src="unlock.js"></script></body></html>
+</body></html>
 

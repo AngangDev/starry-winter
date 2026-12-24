@@ -2,33 +2,28 @@
   'use strict'
   const Audio = window.AudioContext || window.webkitAudioContext
   const button = document.querySelector('#sound')
-  if (!Audio) { button.remove(); return }
-
-  const files = new Map(), tracks = new Map()
+  const tracks = new Map()
   let ctx, master, enabled = true, lastGlint = -1
   let current, version = 0, timer, resumePending = false
 
-  // Download the small cues first. No audio request blocks the encrypted album.
-  function fetchClip(name) {
-    if (!files.has(name)) {
-      const job = fetch(name + '.mp3' + (name === 'glint' ? '' : '?v=softstrings2')).then(r => {
-        if (!r.ok) throw Error(name)
-        return r.arrayBuffer()
-      }).catch(() => { files.delete(name); return null })
-      files.set(name, job)
+  async function preload(assets) {
+    if (!Audio) throw Error('audio')
+    // Decode the original MP3s at their native rate before the first gesture.
+    // The live output context is opened only from the invitation click.
+    const Offline = window.OfflineAudioContext || window.webkitOfflineAudioContext
+    const decoder = Offline ? new Offline(2, 1, 32000) : new Audio()
+    try {
+      await Promise.all(['album','opening','finale','glint'].map(async name => {
+        const bytes = await assets[name]
+        delete assets[name]
+        if (!bytes) throw Error('network')
+        const buffer = await new Promise((resolve, reject) =>
+          decoder.decodeAudioData(bytes, resolve, () => reject(Error('audio'))))
+        tracks.set(name, buffer)
+      }))
+    } finally {
+      if (!Offline) decoder.close?.()?.catch(() => {})
     }
-    return files.get(name)
-  }
-  function decode(name) {
-    if (!tracks.has(name)) {
-      const job = fetchClip(name).then(data => {
-        if (!data) throw Error(name)
-        files.delete(name)
-        return new Promise((ok, fail) => ctx.decodeAudioData(data, ok, fail))
-      }).catch(() => { tracks.delete(name); return null })
-      tracks.set(name, job)
-    }
-    return tracks.get(name)
   }
   function resume() {
     if (!ctx || document.hidden || ctx.state === 'running' || resumePending) return
@@ -44,7 +39,6 @@
         master.connect(ctx.destination)
       }
       resume()
-      for (const name of ['opening','finale','glint']) decode(name)
     } catch { button.remove() }
   }
   document.addEventListener('visibilitychange', () => {
@@ -127,37 +121,24 @@
     }
     plan()
   }
-  async function start(skip=false) {
+  function start(skip=false) {
     if (!ctx) return
     const group = change(0.45)
-    const body = decode('album')
-    const opening = skip ? null : await decode('opening')
-    if (group !== current) return
-    const first = opening && add(group, opening, ctx.currentTime, 0.15)
-    const buffer = await body
-    if (group !== current || !buffer) return
-    const next = Math.max(ctx.currentTime, first ? first.ends - 2 : 0)
-    const fade = first ? Math.max(0.12, first.ends - next) : 0.8
-    if (first) fadeOut(first, next, fade)
-    album(group, buffer, next, fade)
+    const now = ctx.currentTime
+    const first = !skip && add(group, tracks.get('opening'), now, 0.15)
+    const next = first ? first.ends - 2 : now
+    if (first) fadeOut(first, next, 2)
+    album(group, tracks.get('album'), next, first ? 2 : 0.8)
   }
-  async function finish() {
+  function finish() {
     if (!ctx) return
-    const token = version, at = ctx.currentTime
-    const buffer = await decode('finale')
-    if (token !== version) return
     const group = change(1.65)
-    const offset = ctx.currentTime - at
-    if (buffer && offset < buffer.duration - 0.5) add(group, buffer, ctx.currentTime, 0.55, offset)
+    add(group, tracks.get('finale'), ctx.currentTime, 0.55)
   }
-  async function glint() {
+  function glint() {
     if (!ctx || !enabled || ctx.currentTime - lastGlint < 0.48) return
-    const at = lastGlint = ctx.currentTime, token = version
-    const buffer = await decode('glint')
-    if (buffer && version === token && ctx.currentTime - at < 0.2) cue(buffer, master, ctx.currentTime, 0)
+    lastGlint = ctx.currentTime
+    cue(tracks.get('glint'), master, lastGlint, 0)
   }
-  window.winterSound = {
-    preload() { fetchClip('opening'); fetchClip('finale') },
-    activate, start, browse: () => start(true), finish, glint
-  }
+  window.winterSound = {preload, activate, start, browse: () => start(true), finish, glint}
 })()
